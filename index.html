@@ -1732,6 +1732,8 @@ function closePrintView() {
 
 // PC 인쇄 100% 보존.
 // 날짜 열의 숫자 겹침 현상을 자간 확보(letter-spacing)와 최소 너비(min-width)로 완벽히 해결한 최종 코드
+// PC 인쇄 100% 보존.
+// 아이폰 PDF 내보내기의 여백·열 비율·행 높이·글자 간격을 PC 인쇄(@media print)와 동일하게 맞춘 코드
 function triggerPrint() {
   const isStandalone = window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches;
   const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -1744,10 +1746,12 @@ function triggerPrint() {
     
     alert("스마트폰에서는 레이아웃 최적화를 위해 PDF 파일을 생성합니다. 생성 후 공유 창에서 파일로 저장하세요.");
     
-    const captureWidth = 780;
+    // A4 세로에서 좌우 10mm 여백을 뺀 인쇄 영역(190mm)의 96DPI 기준 너비 = 720px
+    const captureWidth = 720;
 
     const opt = {
-      margin: [5, 5, 5, 5], 
+      // PC의 @page { margin: 20mm 10mm; } 와 동일하게 맞춤
+      margin: [20, 10, 20, 10], 
       filename: '공개강연계획표.pdf',
       image: { type: 'jpeg', quality: 1 },
       html2canvas: { 
@@ -1763,50 +1767,88 @@ function triggerPrint() {
       onclone: function(clonedDoc) {
         const clonedElement = clonedDoc.getElementById('printContent');
         
+        // 1. PC 인쇄(#printContent)와 동일한 컨테이너 설정
         clonedElement.style.cssText += `
           width: ${captureWidth}px !important;
           min-width: ${captureWidth}px !important;
           max-width: ${captureWidth}px !important;
           margin: 0 auto !important;
           padding: 0 !important;
+          box-shadow: none !important;
           display: block !important; 
           box-sizing: border-box !important;
+          background-color: #ffffff !important;
         `;
         
+        // 2. 테이블을 PC와 동일한 고정 비율(table-layout: fixed)로 유지
         const tables = clonedElement.querySelectorAll('table');
         tables.forEach(tbl => {
           tbl.style.cssText += `
             width: 100% !important; 
             max-width: 100% !important; 
-            table-layout: auto !important; 
-            margin: 0 auto !important;
+            table-layout: fixed !important; 
             border-collapse: collapse !important;
+            font-size: 9.5pt !important;
+            line-height: 1.15 !important;
+            margin-top: 0 !important;
+            margin-bottom: 20px !important;
           `;
         });
         
+        // 3. 행 높이를 PC와 동일하게 36px로 고정
+        const rows = clonedElement.querySelectorAll('tr');
+        rows.forEach(tr => {
+          tr.style.cssText += 'height: 36px !important;';
+        });
+        
+        // 4. 셀 여백 및 정렬을 PC와 동일하게 맞춤 (letter-spacing: 0px로 글자 겹침 방지)
         const cells = clonedElement.querySelectorAll('th, td');
         cells.forEach(cell => {
           cell.style.cssText += `
+            border: 1px solid #000 !important;
+            padding: 2px 1px !important;
             text-align: center !important;
             vertical-align: middle !important;
-            word-break: break-word !important;
-            padding: 8px 4px !important; 
+            word-break: keep-all !important;
+            box-sizing: border-box !important;
+            overflow: hidden !important;
+            letter-spacing: 0px !important;
           `;
         });
 
-        // [마지막 수정 포인트] 날짜 열 숫자 겹침 완벽 차단
+        const headers = clonedElement.querySelectorAll('th');
+        headers.forEach(th => {
+          th.style.cssText += `
+            padding: 4px 1px !important;
+            height: 36px !important;
+            font-size: 9.5pt !important;
+            font-weight: bold !important;
+            background-color: #ffffff !important;
+          `;
+        });
+
+        // 5. 날짜 열: letter-spacing을 0px로 고정해 html2canvas의 '01' 숫자 겹침 버그 차단
         const dateCols = clonedElement.querySelectorAll('.date-col');
         dateCols.forEach(col => {
           col.style.cssText += `
-            font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif !important; 
+            font-size: 8.5pt !important;
             white-space: nowrap !important;
-            letter-spacing: 1.5px !important; /* 글자 간격을 인위적으로 넓혀 숫자가 겹치지 않게 함 */
-            min-width: 90px !important; /* 날짜 열이 좁아져서 글씨가 찌그러지는 것을 방지 */
-            padding-left: 10px !important;
-            padding-right: 10px !important;
+            letter-spacing: 0px !important;
+            font-variant-numeric: tabular-nums !important;
+          `;
+        });
+
+        // 6. 제목 열: 음수 자간(-0.7px) 대신 0px + 9.8pt로 설정해 겹침과 잘림을 동시에 방지
+        const titleCols = clonedElement.querySelectorAll('.title-col');
+        titleCols.forEach(col => {
+          col.style.cssText += `
+            font-size: 9.8pt !important;
+            letter-spacing: 0px !important;
+            white-space: nowrap !important;
           `;
         });
         
+        // 7. 여러 페이지 출력 시 페이지 분할 유지
         const pageBreaks = clonedElement.querySelectorAll('.page-break');
         pageBreaks.forEach(pb => {
           pb.style.cssText += `
@@ -1827,7 +1869,7 @@ function triggerPrint() {
         
         const nextElements = clonedElement.querySelectorAll('.page-break + *');
         nextElements.forEach(el => {
-            el.style.cssText += 'margin-top: 0 !important; padding-top: 0 !important;';
+          el.style.cssText += 'margin-top: 0 !important; padding-top: 0 !important;';
         });
       },
       pagebreak: { mode: ['css', 'legacy'], avoid: 'tr', before: '.page-break' } 
@@ -1856,6 +1898,7 @@ function triggerPrint() {
     window.print();
   }
 }
+
 </script>
 </body>
 </html>
