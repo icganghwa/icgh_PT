@@ -500,8 +500,15 @@
 
 <!-- 인쇄용 오버레이 화면 -->
 <div id="printOverlay">
-  <div id="printControlsBar" class="print-controls sticky-top bg-dark text-white p-3 d-flex justify-content-between align-items-center shadow-sm">
-    <h6 class="mb-0 fw-bold"><i class="bi bi-printer me-2"></i>인쇄 미리보기 (A4 세로)</h6>
+  <div id="printControlsBar" class="print-controls sticky-top bg-dark text-white p-3 d-flex justify-content-between align-items-center flex-wrap gap-2 shadow-sm">
+    <div class="d-flex align-items-center gap-3 flex-wrap">
+      <h6 class="mb-0 fw-bold"><i class="bi bi-printer me-2"></i>인쇄 미리보기 (A4 세로)</h6>
+      <div class="d-flex align-items-center gap-2">
+        <label for="printStartDate" class="mb-0 small text-light fw-semibold" style="white-space: nowrap;">시작 날짜 (22행):</label>
+        <input type="date" id="printStartDate" class="form-control form-control-sm" style="width: auto;" onchange="renderPrintContent(this.value)">
+        <button type="button" class="btn btn-outline-light btn-sm" style="white-space: nowrap;" onclick="resetPrintStartDate()">전체 보기</button>
+      </div>
+    </div>
     <div>
       <button class="btn btn-secondary btn-sm me-2 px-3 fw-bold" onclick="closePrintView()">취소 및 돌아가기</button>
       <button class="btn btn-primary btn-sm px-4 fw-bold" onclick="triggerPrint()">실제 인쇄 / PDF 저장</button>
@@ -509,6 +516,7 @@
   </div>
   <div id="printContent"></div>
 </div>
+
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script>
@@ -1585,10 +1593,76 @@ function deleteLecture(index) {
 // =========================================
 
 function exportToPDF() {
+  const startDateInput = document.getElementById('printStartDate');
+  if (startDateInput) startDateInput.value = '';
+  renderPrintContent('');
+  document.body.classList.add('printing');
+  window.scrollTo(0, 0);
+}
+
+function resetPrintStartDate() {
+  const startDateInput = document.getElementById('printStartDate');
+  if (startDateInput) startDateInput.value = '';
+  renderPrintContent('');
+}
+
+function renderPrintContent(startDateStr) {
   let html = '';
   let chunks = [];
-  let exportData = displayList; 
-  
+  let exportData = [];
+
+  if (startDateStr) {
+    // 시작 날짜가 지정된 경우: 해당 날짜부터 정확히 22행(1페이지) 생성
+    const startObj = parseToDateObj(startDateStr);
+    if (startObj) {
+      // 시작 날짜 이상인 가장 가까운 일요일 계산
+      let firstSunday = new Date(startObj);
+      firstSunday.setDate(startObj.getDate() + (7 - startObj.getDay()) % 7);
+
+      // 시작 날짜부터 22주치 일요일 목록 생성
+      let endObj = new Date(firstSunday);
+      endObj.setDate(firstSunday.getDate() + 7 * 21);
+      const sundays = generateSundays(firstSunday, endObj);
+
+      // 전체 lectures에서 해당 기간의 일정 추출 (봉사 연도가 넘어가도 데이터 유지)
+      let matchedLectures = lectures
+        .map((l, idx) => ({ ...l, originalIndex: idx }))
+        .filter(l => {
+          if (!l.date) return false;
+          const dObj = parseToDateObj(l.date);
+          return dObj && dObj >= startObj && dObj <= endObj;
+        });
+
+      let coveredSet = new Set(matchedLectures.map(l => l.date));
+
+      sundays.forEach(sun => {
+        if (!coveredSet.has(sun)) {
+          matchedLectures.push({
+            date: sun, outlineNo: "", title: "", speaker: "", congregation: "",
+            chairman: "", reader: "", prayer: "", mic1: "", mic2: "", originalIndex: -1
+          });
+        }
+      });
+
+      matchedLectures.sort((a, b) => {
+        const dA = parseToDateObj(a.date);
+        const dB = parseToDateObj(b.date);
+        if (!dA && !dB) return 0;
+        if (!dA) return 1;
+        if (!dB) return -1;
+        return dA - dB;
+      });
+
+      // 표 행수 22행 고정
+      exportData = matchedLectures.slice(0, 22);
+    } else {
+      exportData = displayList;
+    }
+  } else {
+    // 시작 날짜 미지정 시: 기존과 동일하게 현재 연도 전체 출력
+    exportData = displayList;
+  }
+
   // PC에서 완벽했던 1페이지당 22줄 셋팅 100% 유지
   for (let i = 0; i < exportData.length; i += 22) {
       chunks.push(exportData.slice(i, i + 22));
@@ -1649,8 +1723,6 @@ function exportToPDF() {
   });
 
   document.getElementById('printContent').innerHTML = html;
-  document.body.classList.add('printing');
-  window.scrollTo(0, 0);
 }
 
 function closePrintView() {
